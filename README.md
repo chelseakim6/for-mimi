@@ -20,47 +20,43 @@ An AI-powered companion app for pet owners navigating end-of-life care. Good Day
 - 💛 **Quality of Life** — HHHHHMM scale assessment from check-in data
 - 📖 **Memory Book** — Timeline of joy moments and milestones
 
-## Getting Started
+## Deploy to Vercel
 
-### 1. Install dependencies
+### 1. Push to GitHub and import into Vercel
+
+In [vercel.com/new](https://vercel.com/new), import your GitHub repo. Vercel auto-detects Vite.
+
+### 2. Add environment variables in Vercel
+
+In your project → **Settings → Environment Variables**, add:
+
+| Name | Value | Note |
+|------|-------|------|
+| `ANTHROPIC_API_KEY` | `sk-ant-...` | **Server-side only** — never exposed to browser |
+| `VITE_SUPABASE_URL` | `https://xxx.supabase.co` | Optional — for cloud sync |
+| `VITE_SUPABASE_ANON_KEY` | `eyJ...` | Optional — for cloud sync |
+
+### 3. Deploy
+
+Vercel deploys automatically on every push. The build command is `npm run build`, output directory is `dist`.
+
+---
+
+## Local Development
 
 ```bash
 npm install
+cp .env.example .env   # add your ANTHROPIC_API_KEY
+npm run dev            # http://localhost:5173
 ```
 
-### 2. Set up environment variables
+For local dev, the Vite dev server proxies `/api/*` to the Vercel functions automatically via `vite.config.ts`.
 
-```bash
-cp .env.example .env
-```
+> **Note:** The app works without Supabase — data is stored in localStorage. AI features require `ANTHROPIC_API_KEY`.
 
-Edit `.env` with your credentials:
-- `VITE_ANTHROPIC_API_KEY` — from [console.anthropic.com](https://console.anthropic.com/)
-- `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` — from your [Supabase project](https://supabase.com/)
+### Supabase setup (optional)
 
-> **Note:** The app works without Supabase — data is stored in localStorage. The AI features require an Anthropic API key.
-
-### 3. Set up Supabase (optional)
-
-Run `supabase-schema.sql` in your Supabase SQL editor to create tables and policies.
-
-### 4. Start development server
-
-```bash
-npm run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173)
-
-## Production Deployment
-
-```bash
-npm run build
-```
-
-Deploy the `dist/` folder to any static hosting (Vercel, Netlify, etc.).
-
-> ⚠️ **Security note:** For production, proxy Anthropic API calls through a backend server (Supabase Edge Functions, Vercel API routes, etc.) to protect your API key. The `dangerouslyAllowBrowser: true` option in `src/services/claude.ts` is for development/demo use only.
+Run `supabase-schema.sql` in your Supabase SQL editor to create tables and RLS policies.
 
 ## Design System
 

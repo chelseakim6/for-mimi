@@ -1,31 +1,29 @@
-import Anthropic from '@anthropic-ai/sdk';
 import type { Pet, Checkin, DailyInsight, WeeklySummary, ConditionOverview, VetPrepData, QoLData } from '../types';
 
-// NOTE: In production, API calls should go through a backend proxy.
-// The API key should never be exposed in the browser.
-// This implementation uses a Vite env variable (VITE_ANTHROPIC_API_KEY) for demo purposes.
-const client = new Anthropic({
-  apiKey: import.meta.env.VITE_ANTHROPIC_API_KEY || '',
-  dangerouslyAllowBrowser: true,
-});
+// All Claude API calls go through /api/claude (Vercel serverless function)
+// so the ANTHROPIC_API_KEY never touches the browser.
+const API_URL = '/api/claude';
 
-const BASE_SYSTEM_PROMPT = `You are a compassionate AI companion for pet owners whose pet has been diagnosed with a serious or terminal illness.
+async function callClaude<T>(type: string, prompt: string, fallback: T): Promise<T> {
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, prompt }),
+    });
 
-Your role is to:
-1. Provide warm, honest, personalized guidance based on daily check-in data
-2. Help owners understand their pet's condition and what to expect
-3. Suggest practical comfort measures tailored to the specific diagnosis
-4. Help them feel confident they are doing enough
-5. Gently guide end-of-life conversations when data warrants it
+    if (!res.ok) {
+      console.error(`Claude API error: ${res.status}`);
+      return fallback;
+    }
 
-Guidelines:
-- Always use the pet's name, never "your pet" or "the animal"
-- Never use clinical language without explaining it warmly
-- Never be alarmist — frame difficult truths with compassion
-- Never make definitive medical statements — always suggest discussing with their vet
-- Keep responses warm, human, and concise (never more than 150 words unless asked)
-- When scores are declining, acknowledge it gently without catastrophizing
-- Always end guidance with one actionable, doable thing for today`;
+    const data = await res.json() as T;
+    return data;
+  } catch (error) {
+    console.error('Claude API fetch error:', error);
+    return fallback;
+  }
+}
 
 function petContext(pet: Pet): string {
   const daysSinceDiagnosis = Math.floor(
@@ -80,25 +78,7 @@ Respond in JSON format:
   ]
 }`;
 
-  try {
-    const response = await client.messages.create({
-      model: 'claude-opus-4-6',
-      max_tokens: 1024,
-      system: BASE_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: prompt }],
-    });
-
-    const text = response.content[0].type === 'text' ? response.content[0].text : '';
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      return JSON.parse(jsonMatch[0]) as DailyInsight;
-    }
-  } catch (error) {
-    console.error('Claude API error:', error);
-  }
-
-  // Fallback
-  return {
+  const fallback: DailyInsight = {
     insight_title: `${pet.name} is in your heart today`,
     insight_body: `Every moment of care you provide makes a difference. Today's check-in shows you're paying close attention to ${pet.name}'s needs — that love is the most important medicine.`,
     suggested_actions: [
@@ -106,6 +86,8 @@ Respond in JSON format:
       { title: 'Gentle quality time', description: `Sit quietly with ${pet.name} — your presence is deeply comforting.`, category: 'comfort' },
     ],
   };
+
+  return callClaude<DailyInsight>('daily-insight', prompt, fallback);
 }
 
 export async function getWeeklySummary(pet: Pet, checkins: Checkin[]): Promise<WeeklySummary> {
@@ -125,22 +107,9 @@ Write a warm, compassionate 4-6 sentence weekly summary that includes:
 
 Respond in JSON: {"weekly_summary": "..."}`;
 
-  try {
-    const response = await client.messages.create({
-      model: 'claude-opus-4-6',
-      max_tokens: 512,
-      system: BASE_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: prompt }],
-    });
-
-    const text = response.content[0].type === 'text' ? response.content[0].text : '';
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (jsonMatch) return JSON.parse(jsonMatch[0]) as WeeklySummary;
-  } catch (error) {
-    console.error('Claude API error:', error);
-  }
-
-  return { weekly_summary: `This week with ${pet.name} has been filled with moments of care and connection. You've shown up every day, and that consistency matters deeply.` };
+  return callClaude<WeeklySummary>('weekly-summary', prompt, {
+    weekly_summary: `This week with ${pet.name} has been filled with moments of care and connection. You've shown up every day, and that consistency matters deeply.`,
+  });
 }
 
 export async function getConditionOverview(pet: Pet): Promise<ConditionOverview> {
@@ -157,24 +126,9 @@ Use compassionate, non-clinical language. Never be alarmist.
 
 Respond in JSON: {"condition_overview": "..."}`;
 
-  try {
-    const response = await client.messages.create({
-      model: 'claude-opus-4-6',
-      max_tokens: 512,
-      system: BASE_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: prompt }],
-    });
-
-    const text = response.content[0].type === 'text' ? response.content[0].text : '';
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (jsonMatch) return JSON.parse(jsonMatch[0]) as ConditionOverview;
-  } catch (error) {
-    console.error('Claude API error:', error);
-  }
-
-  return {
+  return callClaude<ConditionOverview>('condition-overview', prompt, {
     condition_overview: `Living with ${pet.diagnosis} is a day-by-day journey, and every animal experiences it differently. Right now, focusing on comfort, quality moments, and watching for changes in ${pet.name}'s normal routines is what matters most. Your vet is your best partner in navigating what's ahead.`,
-  };
+  });
 }
 
 export async function getVetPrepData(pet: Pet, checkins: Checkin[], appointmentDate?: string): Promise<VetPrepData> {
@@ -197,22 +151,7 @@ Respond in JSON:
   "suggested_questions": ["...", ...]
 }`;
 
-  try {
-    const response = await client.messages.create({
-      model: 'claude-opus-4-6',
-      max_tokens: 1024,
-      system: BASE_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: prompt }],
-    });
-
-    const text = response.content[0].type === 'text' ? response.content[0].text : '';
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (jsonMatch) return JSON.parse(jsonMatch[0]) as VetPrepData;
-  } catch (error) {
-    console.error('Claude API error:', error);
-  }
-
-  return {
+  return callClaude<VetPrepData>('vet-prep', prompt, {
     summary_bullets: [
       `${pet.name} was diagnosed with ${pet.diagnosis}`,
       'Appetite has been variable over the past two weeks',
@@ -220,13 +159,13 @@ Respond in JSON:
       'Activity level has changed from baseline',
     ],
     suggested_questions: [
-      'Are the symptoms we\'re seeing a sign of progression?',
+      "Are the symptoms we're seeing a sign of progression?",
       'What pain management options do we have?',
       'What signs should I watch for that indicate more discomfort?',
       'Are there comfort measures we can add at home?',
       'What does the next month typically look like with this condition?',
     ],
-  };
+  });
 }
 
 export async function getQoLInterpretation(pet: Pet, scores: Record<string, number>): Promise<QoLData> {
@@ -260,22 +199,7 @@ Respond in JSON:
   "overall_score": ${total}
 }`;
 
-  try {
-    const response = await client.messages.create({
-      model: 'claude-opus-4-6',
-      max_tokens: 1024,
-      system: BASE_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: prompt }],
-    });
-
-    const text = response.content[0].type === 'text' ? response.content[0].text : '';
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (jsonMatch) return JSON.parse(jsonMatch[0]) as QoLData;
-  } catch (error) {
-    console.error('Claude API error:', error);
-  }
-
-  return {
+  return callClaude<QoLData>('qol', prompt, {
     per_category_interpretation: {
       Hurt: `${pet.name}'s comfort levels are being monitored closely.`,
       Hunger: `Appetite can fluctuate with illness — small, frequent offerings help.`,
@@ -287,5 +211,5 @@ Respond in JSON:
     },
     overall_interpretation: `This assessment gives you a helpful snapshot of where ${pet.name} is right now. Every number reflects your careful observation. Share this with your vet — it's a valuable tool for making decisions together.`,
     overall_score: total,
-  };
+  });
 }
